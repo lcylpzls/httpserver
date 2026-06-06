@@ -15,11 +15,11 @@ type healthData struct {
 	Started string `json:"started"`
 }
 
-// HealthHandler 返回一个健康检查 Handler。
+// healthHandler 返回一个健康检查 Handler。
 //
 // 返回标准化 JSON，包含服务状态、运行时间和启动时间。
 // 请求路径通过 Config.HealthPath 自定义。
-func HealthHandler(startTime time.Time) gin.HandlerFunc {
+func healthHandler(startTime time.Time) HandlerFunc {
 	return func(c *gin.Context) {
 		uptime := time.Since(startTime)
 		data := healthData{

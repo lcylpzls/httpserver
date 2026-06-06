@@ -123,7 +123,7 @@ func TestWriteSuccessJSON(t *testing.T) {
 
 func TestNoRouteHandler(t *testing.T) {
 	r := setupTestRouter()
-	r.NoRoute(NoRouteHandler)
+	r.NoRoute(noRouteHandler)
 
 	req := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
 	w := httptest.NewRecorder()
@@ -148,7 +148,7 @@ func TestNoRouteHandler(t *testing.T) {
 func TestNoMethodHandler(t *testing.T) {
 	r := setupTestRouter()
 	r.HandleMethodNotAllowed = true
-	r.NoMethod(NoMethodHandler)
+	r.NoMethod(noMethodHandler)
 	r.POST("/resource", func(c *gin.Context) {
 		c.String(http.StatusOK, "ok")
 	})

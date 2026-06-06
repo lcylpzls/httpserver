@@ -125,7 +125,7 @@ func TestServer_StartAndStop_HTTP2(t *testing.T) {
 	}
 
 	// 因为使用自签名证书，尝试请求（预期可能失败但不应 panic）
-	resp, err := client.Get("https://" + s.listeners[0].Addr().String() + "/hello")
+	resp, err := client.Get("https://" + s.ListenerAddr() + "/hello")
 	if err == nil {
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
@@ -229,7 +229,7 @@ func TestServer_NotFound(t *testing.T) {
 	// 请求不存在的路径
 	tr := &http.Transport{}
 	client := &http.Client{Transport: tr, Timeout: 2 * time.Second}
-	resp, err := client.Get("https://" + s.listeners[0].Addr().String() + "/nonexistent")
+	resp, err := client.Get("https://" + s.ListenerAddr() + "/nonexistent")
 	if err == nil {
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusNotFound {
@@ -343,7 +343,7 @@ func TestServer_HealthEndpoint(t *testing.T) {
 
 	tr := &http.Transport{}
 	client := &http.Client{Transport: tr, Timeout: 2 * time.Second}
-	resp, err := client.Get("https://" + s.listeners[0].Addr().String() + "/health")
+	resp, err := client.Get("https://" + s.ListenerAddr() + "/health")
 	if err == nil {
 		defer resp.Body.Close()
 		var body StandardizedResponse
@@ -391,7 +391,7 @@ func TestServer_CustomHealthPathOverridden(t *testing.T) {
 
 	tr := &http.Transport{}
 	client := &http.Client{Transport: tr, Timeout: 2 * time.Second}
-	resp, err := client.Get("https://" + s.listeners[0].Addr().String() + "/my-health")
+	resp, err := client.Get("https://" + s.ListenerAddr() + "/my-health")
 	if err == nil {
 		defer resp.Body.Close()
 		var body StandardizedResponse

@@ -16,7 +16,7 @@ func TestHealthHandler_Response(t *testing.T) {
 	startTime := time.Now().Add(-2*time.Hour - 34*time.Minute - 15*time.Second)
 
 	r := gin.New()
-	r.GET("/health", HealthHandler(startTime))
+	r.GET("/health", healthHandler(startTime))
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()
@@ -54,7 +54,7 @@ func TestHealthHandler_CustomPath(t *testing.T) {
 	startTime := time.Now()
 
 	r := gin.New()
-	r.GET("/custom-health", HealthHandler(startTime))
+	r.GET("/custom-health", healthHandler(startTime))
 
 	req := httptest.NewRequest(http.MethodGet, "/custom-health", nil)
 	w := httptest.NewRecorder()
@@ -74,7 +74,7 @@ func TestHealthHandler_WithRequestID(t *testing.T) {
 		c.Set("requestId", "health-test-123")
 		c.Next()
 	})
-	r.GET("/health", HealthHandler(startTime))
+	r.GET("/health", healthHandler(startTime))
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()

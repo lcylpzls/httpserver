@@ -77,12 +77,12 @@ func writeSuccessJSON(c *gin.Context, httpStatus int, msg string, data any) {
 	})
 }
 
-// NoRouteHandler 返回 404 兜底 Handler，当请求路径无匹配时返回标准化 JSON。
-func NoRouteHandler(c *gin.Context) {
+// noRouteHandler 返回 404 兜底 Handler，当请求路径无匹配时返回标准化 JSON。
+func noRouteHandler(c *gin.Context) {
 	writeJSON(c, http.StatusNotFound, "请求的资源不存在", nil)
 }
 
-// NoMethodHandler 返回 405 兜底 Handler，当请求方法不匹配时返回标准化 JSON。
-func NoMethodHandler(c *gin.Context) {
+// noMethodHandler 返回 405 兜底 Handler，当请求方法不匹配时返回标准化 JSON。
+func noMethodHandler(c *gin.Context) {
 	writeJSON(c, http.StatusMethodNotAllowed, "不支持的请求方法", nil)
 }

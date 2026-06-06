@@ -2,6 +2,7 @@ package ginx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -70,24 +71,44 @@ func NewServer(cfg Config) *Server {
 
 // WithLogger 注入自定义 Logger 实现。
 func (s *Server) WithLogger(l Logger) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.logger = l
 	return s
 }
 
 // UseGlobalMiddleware 追加外部全局中间件。
 func (s *Server) UseGlobalMiddleware(mw ...HandlerFunc) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.mwManager.Append(mw...)
 	return s
 }
 
 // OverrideMiddleware 使用自定义 Handler 覆盖指定类型的内置中间件。
 func (s *Server) OverrideMiddleware(mt MiddlewareType, mw HandlerFunc) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.mwManager.Override(string(mt), mw)
 	return s
 }
 
 // DisableMiddleware 禁用指定类型的内置中间件。
 func (s *Server) DisableMiddleware(mt ...MiddlewareType) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	keys := make([]string, len(mt))
 	for i, t := range mt {
 		keys[i] = string(t)
@@ -98,6 +119,11 @@ func (s *Server) DisableMiddleware(mt ...MiddlewareType) *Server {
 
 // EnableMiddleware 重新启用指定类型的内置中间件（RateLimit 除外）。
 func (s *Server) EnableMiddleware(mt ...MiddlewareType) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	keys := make([]string, len(mt))
 	for i, t := range mt {
 		keys[i] = string(t)
@@ -110,6 +136,9 @@ func (s *Server) EnableMiddleware(mt ...MiddlewareType) *Server {
 func (s *Server) RegisterRoute(r Route) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.routes = append(s.routes, r)
 	return s
 }
@@ -118,6 +147,9 @@ func (s *Server) RegisterRoute(r Route) *Server {
 func (s *Server) RegisterRoutes(routes []Route) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.routes = append(s.routes, routes...)
 	return s
 }
@@ -128,6 +160,9 @@ func (s *Server) RegisterRoutes(routes []Route) *Server {
 func (s *Server) RegisterRouteGroup(prefix string, fn func(*RouteGroup)) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.routeGroups = append(s.routeGroups, routeGroupEntry{prefix: prefix, fn: fn})
 	return s
 }
@@ -136,6 +171,11 @@ func (s *Server) RegisterRouteGroup(prefix string, fn func(*RouteGroup)) *Server
 //
 // addr 格式如 ":443" 或 "0.0.0.0:8888"。
 func (s *Server) UseHttp2Listen(addr string) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.http2Enabled = true
 	s.http2Addr = addr
 	return s
@@ -145,6 +185,11 @@ func (s *Server) UseHttp2Listen(addr string) *Server {
 //
 // addr 独立指定，与 HTTP/2 无关。格式如 ":443" 或 "127.0.0.1:9900"。
 func (s *Server) UseHttp3Listen(addr string) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.http3Enabled = true
 	s.http3Addr = addr
 	return s
@@ -157,6 +202,11 @@ func (s *Server) UseUnixSocketListen(path string, perm os.FileMode) *Server {
 	// Windows 版本检测（非 Windows 平台编译为空操作）
 	requireWindowsBuild()
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.unixEnabled = true
 	s.unixSocketPath = path
 	if perm == 0 {
@@ -168,6 +218,12 @@ func (s *Server) UseUnixSocketListen(path string, perm os.FileMode) *Server {
 
 // EnableRateLimit 启用 IP 限流中间件。
 func (s *Server) EnableRateLimit(opts RateLimitOptions) *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
+
 	if opts.QPS <= 0 || opts.Window <= 0 {
 		return s
 	}
@@ -203,6 +259,11 @@ func (s *Server) EnableRateLimit(opts RateLimitOptions) *Server {
 
 // DisableRateLimit 禁用 IP 限流中间件。
 func (s *Server) DisableRateLimit() *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("ginx：服务已启动，不允许修改配置")
+	}
 	s.mwManager.DisableRateLimit()
 	s.rateLimiter = nil
 	return s
@@ -217,7 +278,22 @@ func (s *Server) addListener(ln net.Listener) {
 
 // addHTTPServer 将 http.Server 注册到内部管理中。
 func (s *Server) addHTTPServer(srv *http.Server) {
+	s.listenersMu.Lock()
+	defer s.listenersMu.Unlock()
 	s.httpServers = append(s.httpServers, srv)
+}
+
+// ListenerAddr 返回第一个 Listener 的监听地址，线程安全。
+//
+// 当使用 port 0 动态分配端口时，可通过此方法获取实际监听端口。
+// 若尚未创建任何 Listener，返回空字符串。
+func (s *Server) ListenerAddr() string {
+	s.listenersMu.Lock()
+	defer s.listenersMu.Unlock()
+	if len(s.listeners) > 0 {
+		return s.listeners[0].Addr().String()
+	}
+	return ""
 }
 
 // Start 启动 HTTPS 服务。
@@ -300,13 +376,13 @@ func (s *Server) Start() error {
 		}
 	}
 	if !healthRegistered {
-		s.engine.GET(healthPath, HealthHandler(s.startTime))
+		s.engine.GET(healthPath, healthHandler(s.startTime))
 	}
 
 	// 9. NoRoute / NoMethod 兜底
 	s.engine.HandleMethodNotAllowed = true
-	s.engine.NoRoute(NoRouteHandler)
-	s.engine.NoMethod(NoMethodHandler)
+	s.engine.NoRoute(noRouteHandler)
+	s.engine.NoMethod(noMethodHandler)
 
 	// 10. 创建并启动各通道 Listener
 	var wg sync.WaitGroup
@@ -389,8 +465,12 @@ func (s *Server) Start() error {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), s.config.ShutdownTimeout)
 			defer cancel()
 
-			// 关闭所有 HTTP Server
-			for _, srv := range s.httpServers {
+			// 关闭所有 HTTP Server（快照读取，避免 data race）
+			s.listenersMu.Lock()
+			httpServers := make([]*http.Server, len(s.httpServers))
+			copy(httpServers, s.httpServers)
+			s.listenersMu.Unlock()
+			for _, srv := range httpServers {
 				if err := srv.Shutdown(shutdownCtx); err != nil {
 					s.logger.Error(ctx, "ginx：服务关闭失败", ErrorField(err))
 				}
@@ -433,25 +513,36 @@ func (s *Server) Start() error {
 func (s *Server) Stop(ctx context.Context) error {
 	var err error
 	s.shutdownOnce.Do(func() {
-		// 关闭所有 HTTP Server
-		for _, srv := range s.httpServers {
+		// 关闭所有 HTTP Server（快照读取，避免 data race）
+		s.listenersMu.Lock()
+		httpServers := make([]*http.Server, len(s.httpServers))
+		copy(httpServers, s.httpServers)
+		s.listenersMu.Unlock()
+		for _, srv := range httpServers {
 			shutdownCtx, cancel := context.WithTimeout(ctx, s.config.ShutdownTimeout)
 			defer cancel()
 			if shutdownErr := srv.Shutdown(shutdownCtx); shutdownErr != nil {
-				err = shutdownErr
+				err = errors.Join(err, shutdownErr)
 			}
 		}
 
 		// 关闭所有 Listener
 		s.listenersMu.Lock()
 		for _, ln := range s.listeners {
-			ln.Close()
+			if closeErr := ln.Close(); closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
 		}
 		s.listenersMu.Unlock()
 
 		// Unix Socket 文件清理
 		if s.unixEnabled && runtime.GOOS != "windows" {
-			os.Remove(s.unixSocketPath)
+			if removeErr := os.Remove(s.unixSocketPath); removeErr != nil && !os.IsNotExist(removeErr) {
+				s.logger.Warn(ctx, "ginx：残留 Socket 文件清理失败",
+					StringField("路径", s.unixSocketPath),
+					ErrorField(removeErr))
+				err = errors.Join(err, removeErr)
+			}
 		}
 
 		// 执行清理函数
