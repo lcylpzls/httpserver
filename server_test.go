@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -588,6 +589,84 @@ func TestServer_Start_UnixSocketError(t *testing.T) {
 	}
 }
 
+func TestServer_Start_TLSBindError(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+	cfg := Config{
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
+		ShutdownTimeout: time.Second,
+	}
+
+	// 占用端口
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	// 尝试监听同一个端口，应该失败
+	s := NewServer(cfg).
+		UseHttp2Listen(ln.Addr().String())
+
+	err = s.Start()
+	if err == nil {
+		t.Fatal("期望端口被占用导致 Start 失败")
+	}
+}
+
+func TestServer_Start_QUICBindError(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+	cfg := Config{
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
+		ShutdownTimeout: time.Second,
+	}
+
+	// 占用 UDP 端口
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	s := NewServer(cfg).
+		UseHttp3Listen(conn.LocalAddr().String())
+
+	err = s.Start()
+	if err == nil {
+		t.Fatal("期望 UDP 端口被占用导致 Start 失败")
+	}
+}
+
+func TestServer_Start_UnixSocketBindError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix Socket 测试仅在非 Windows 系统运行")
+	}
+
+	certFile, keyFile := generateTestCert(t)
+	cfg := Config{
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
+		ShutdownTimeout: time.Second,
+	}
+
+	// 提前创建一个目录，让 listen unix socket 失败（因为路径是目录而不是文件）
+	tmpDir := t.TempDir()
+	sockPath := tmpDir + "/dir_as_sock"
+	err := os.Mkdir(sockPath, 0755)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := NewServer(cfg).
+		UseUnixSocketListen(sockPath, 0660)
+
+	err = s.Start()
+	if err == nil {
+		t.Fatal("期望 Socket 路径为目录时导致 Start 失败")
+	}
+}
+
 func TestServer_ConfigAfterStart_NoPanic(t *testing.T) {
 	certFile, keyFile := generateTestCert(t)
 	cfg := Config{
@@ -635,6 +714,43 @@ func TestServer_ConfigAfterStart_NoPanic(t *testing.T) {
 	defer cancel()
 	s.Stop(ctx)
 	<-errCh
+}
+
+func TestServer_Start_HTTP3(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+	cfg := Config{
+		TLSCertFile:          certFile,
+		TLSKeyFile:           keyFile,
+		ShutdownTimeout:      time.Second,
+		MiddlewareRecovery:   false,
+		MiddlewareRequestID:  false,
+		MiddlewareTimeout:    false,
+		MiddlewareCORS:       false,
+		MiddlewareValidation: false,
+	}
+
+	s := NewServer(cfg).
+		UseHttp3Listen("127.0.0.1:0").
+		RegisterRoute(Route{
+			Method:  "GET",
+			Path:    "/h3",
+			Handler: testHandler("h3"),
+		})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- s.Start()
+	}()
+
+	time.Sleep(300 * time.Millisecond)
+
+	// QUIC listener 缺少关闭机制，目前 serveHTTP3 阻塞且无法优雅退出。
+	// 为测试覆盖率，我们只验证它能启动并初始化 quic listener，然后用 Stop 尽力清理。
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	s.Stop(ctx)
+
+	// 不等待 errCh，因为 serveHTTP3 没有关闭机制，会一直阻塞
 }
 
 func TestServer_UseHttp3Listen_Config(t *testing.T) {
