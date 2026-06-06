@@ -1,0 +1,10 @@
+docs/
+.agents/
+.idea/
+.vscode/
+.trae/
+.gitignore
+go.sum
+.claude/
+CLAUDE.md
+coverage.out
