@@ -1,5 +1,7 @@
 package ginx
 
+import "time"
+
 // MiddlewareType 标识内置中间件的类型。
 type MiddlewareType string
 
@@ -22,3 +24,18 @@ const (
 	// MiddlewareRateLimit IP 令牌桶限流中间件。
 	MiddlewareRateLimit MiddlewareType = "rate_limit"
 )
+
+// RateLimitOptions 定义 IP 限流中间件的配置参数。
+type RateLimitOptions struct {
+	// QPS 每 IP 每秒允许的请求数（必填，> 0）。
+	QPS int
+
+	// Window 限流窗口时长（必填，> 0）。
+	Window time.Duration
+
+	// Whitelist 白名单 IP/CIDR 列表（可选）。
+	Whitelist []string
+
+	// CleanupInterval 过期桶清理间隔（可选，0 = 默认 5 分钟）。
+	CleanupInterval time.Duration
+}
