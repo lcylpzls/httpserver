@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"runtime"
-	"strings"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -57,11 +55,6 @@ func createQUICListener(addr, certFile, keyFile string) (*quic.Listener, error) 
 //
 // 非 Windows 下先清理残留 Socket 文件，再创建监听并设置权限。
 func createUnixListener(path string, perm os.FileMode) (net.Listener, error) {
-	if runtime.GOOS == "windows" {
-		// Windows 上不支持 Unix Socket，返回明确错误
-		return nil, fmt.Errorf("ginx：Unix Socket 监听在 Windows 系统上不受支持")
-	}
-
 	// 清理残留 Socket 文件
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("ginx：Unix Socket 残留文件清理失败，路径 %s：%w", path, err)
@@ -81,14 +74,9 @@ func createUnixListener(path string, perm os.FileMode) (net.Listener, error) {
 	return ln, nil
 }
 
-// resolveUnixSocketPath 将配置中的 Socket 路径规范化。
+// resolveUnixSocketPath 返回规范的 Socket 路径。
 //
-// 主要用于 Windows 兼容（如需要）。当前直接返回原路径。
+// Windows 10 build 1803+ 原生支持 AF_UNIX，无需路径转换。
 func resolveUnixSocketPath(address string) string {
-	if runtime.GOOS == "windows" {
-		path := strings.TrimPrefix(address, "/")
-		path = strings.ReplaceAll(path, "/", "\\")
-		return `\\.\pipe\` + path
-	}
 	return address
 }

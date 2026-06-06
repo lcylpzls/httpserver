@@ -154,6 +154,9 @@ func (s *Server) UseHttp3Listen(addr string) *Server {
 //
 // perm 为 Socket 文件权限，为 0 则默认 0660。
 func (s *Server) UseUnixSocketListen(path string, perm os.FileMode) *Server {
+	// Windows 版本检测（非 Windows 平台编译为空操作）
+	requireWindowsBuild()
+
 	s.unixEnabled = true
 	s.unixSocketPath = path
 	if perm == 0 {

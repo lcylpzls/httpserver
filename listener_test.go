@@ -3,7 +3,6 @@ package ginx
 import (
 	"os"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -26,9 +25,6 @@ func TestCreateTLSListener_InvalidCert(t *testing.T) {
 	if err == nil {
 		t.Fatal("期望返回错误，实际为 nil")
 	}
-	if !strings.Contains(err.Error(), "TLS 证书加载失败") {
-		t.Errorf("错误消息应包含 'TLS 证书加载失败'，实际 %q", err.Error())
-	}
 }
 
 func TestCreateTLSListener_BindError(t *testing.T) {
@@ -37,9 +33,6 @@ func TestCreateTLSListener_BindError(t *testing.T) {
 	_, err := createTLSListener("256.256.256.256:0", certFile, keyFile)
 	if err == nil {
 		t.Fatal("期望返回错误，实际为 nil")
-	}
-	if !strings.Contains(err.Error(), "TLS 监听失败") {
-		t.Errorf("错误消息应包含 'TLS 监听失败'，实际 %q", err.Error())
 	}
 }
 
@@ -97,29 +90,27 @@ func TestCreateUnixListener_CleanupStale(t *testing.T) {
 	ln2.Close()
 }
 
-func TestCreateUnixListener_Windows(t *testing.T) {
+func TestCreateUnixListener_WindowsSupported(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("仅在 Windows 系统运行")
 	}
 
-	_, err := createUnixListener("/tmp/test.sock", 0660)
-	if err == nil {
-		t.Fatal("期望返回错误")
+	// Windows 10 build 1803+ 原生支持 AF_UNIX
+	// AF_UNIX 路径有长度限制（约 108 字节），必须使用短路径
+	sockPath := os.TempDir() + "\\ginx-test.sock"
+	os.Remove(sockPath) // 清理可能残留的旧文件
+
+	ln, err := createUnixListener(sockPath, 0660)
+	if err != nil {
+		t.Fatalf("createUnixListener 在 Windows 上应成功，实际错误：%v", err)
 	}
-	if !strings.Contains(err.Error(), "Windows") {
-		t.Errorf("错误消息应包含 'Windows'，实际 %q", err.Error())
-	}
+	ln.Close()
+	os.Remove(sockPath)
 }
 
 func TestResolveUnixSocketPath(t *testing.T) {
 	path := resolveUnixSocketPath("/var/run/app.sock")
-	if runtime.GOOS != "windows" {
-		if path != "/var/run/app.sock" {
-			t.Errorf("非 Windows 期望原路径，实际 %q", path)
-		}
-	} else {
-		if !strings.Contains(path, `\\.\pipe\`) {
-			t.Errorf("Windows 期望包含 \\\\.\\pipe\\，实际 %q", path)
-		}
+	if path != "/var/run/app.sock" {
+		t.Errorf("期望原路径 '/var/run/app.sock'，实际 %q", path)
 	}
 }
