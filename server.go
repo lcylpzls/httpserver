@@ -74,7 +74,8 @@ func (s *Server) WithLogger(l Logger) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.logger = l
 	return s
@@ -85,7 +86,8 @@ func (s *Server) UseGlobalMiddleware(mw ...HandlerFunc) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.mwManager.Append(mw...)
 	return s
@@ -96,7 +98,8 @@ func (s *Server) OverrideMiddleware(mt MiddlewareType, mw HandlerFunc) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.mwManager.Override(string(mt), mw)
 	return s
@@ -107,7 +110,8 @@ func (s *Server) DisableMiddleware(mt ...MiddlewareType) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	keys := make([]string, len(mt))
 	for i, t := range mt {
@@ -122,7 +126,8 @@ func (s *Server) EnableMiddleware(mt ...MiddlewareType) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	keys := make([]string, len(mt))
 	for i, t := range mt {
@@ -137,7 +142,8 @@ func (s *Server) RegisterRoute(r Route) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.routes = append(s.routes, r)
 	return s
@@ -148,7 +154,8 @@ func (s *Server) RegisterRoutes(routes []Route) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.routes = append(s.routes, routes...)
 	return s
@@ -161,7 +168,8 @@ func (s *Server) RegisterRouteGroup(prefix string, fn func(*RouteGroup)) *Server
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.routeGroups = append(s.routeGroups, routeGroupEntry{prefix: prefix, fn: fn})
 	return s
@@ -174,7 +182,8 @@ func (s *Server) UseHttp2Listen(addr string) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.http2Enabled = true
 	s.http2Addr = addr
@@ -188,7 +197,8 @@ func (s *Server) UseHttp3Listen(addr string) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.http3Enabled = true
 	s.http3Addr = addr
@@ -205,7 +215,8 @@ func (s *Server) UseUnixSocketListen(path string, perm os.FileMode) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.unixEnabled = true
 	s.unixSocketPath = path
@@ -221,7 +232,8 @@ func (s *Server) EnableRateLimit(opts RateLimitOptions) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 
 	if opts.QPS <= 0 || opts.Window <= 0 {
@@ -262,7 +274,8 @@ func (s *Server) DisableRateLimit() *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
-		panic("ginx：服务已启动，不允许修改配置")
+		s.logger.Warn(context.Background(), "ginx：服务已启动，不允许修改配置")
+		return s
 	}
 	s.mwManager.DisableRateLimit()
 	s.rateLimiter = nil
