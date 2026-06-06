@@ -1,15 +1,73 @@
 package ginx
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestConfig_Validate_ValidTCP(t *testing.T) {
+// generateTestCert 生成临时自签名证书和私钥，返回文件路径。
+func generateTestCert(t *testing.T) (certFile, keyFile string) {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("生成 RSA 密钥失败：%v", err)
+	}
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject: pkix.Name{
+			Organization: []string{"ginx Test"},
+		},
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost"},
+	}
+
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("创建证书失败：%v", err)
+	}
+
+	tmpDir := t.TempDir()
+	certFile = filepath.Join(tmpDir, "cert.pem")
+	keyFile = filepath.Join(tmpDir, "key.pem")
+
+	certOut, err := os.Create(certFile)
+	if err != nil {
+		t.Fatalf("创建证书文件失败：%v", err)
+	}
+	defer certOut.Close()
+	pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: certDER})
+
+	keyOut, err := os.Create(keyFile)
+	if err != nil {
+		t.Fatalf("创建私钥文件失败：%v", err)
+	}
+	defer keyOut.Close()
+	pem.Encode(keyOut, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+
+	return certFile, keyFile
+}
+
+func TestConfig_Validate_Valid(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+
 	c := &Config{
-		Mode:            ListenerModeTCP,
-		Address:         ":8080",
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
 		ShutdownTimeout: 30 * time.Second,
 		RequestTimeout:  30 * time.Second,
 		LogLevel:        "info",
@@ -20,85 +78,115 @@ func TestConfig_Validate_ValidTCP(t *testing.T) {
 	}
 }
 
-func TestConfig_Validate_ValidUnix(t *testing.T) {
+func TestConfig_Validate_EmptyCert(t *testing.T) {
 	c := &Config{
-		Mode:            ListenerModeUnix,
-		Address:         "/var/run/app.sock",
-		SocketPerm:      0660,
-		ShutdownTimeout: 30 * time.Second,
-		RequestTimeout:  30 * time.Second,
-		LogLevel:        "info",
-		HealthPath:      "/health",
+		TLSCertFile:     "",
+		TLSKeyFile:      "/some/key.pem",
+		ShutdownTimeout: time.Second,
 	}
-	if err := c.Validate(); err != nil {
-		t.Fatalf("期望校验通过，实际返回错误：%v", err)
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("期望返回错误，实际为 nil")
 	}
-}
-
-func TestConfig_Validate_InvalidMode(t *testing.T) {
-	tests := []struct {
-		name   string
-		config *Config
-		want   string
-	}{
-		{
-			name:   "空模式",
-			config: &Config{Mode: ""},
-			want:   "监听模式不能为空",
-		},
-		{
-			name:   "非法模式",
-			config: &Config{Mode: "udp"},
-			want:   "必须是 tcp 或 unix",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.config.Validate()
-			if err == nil {
-				t.Fatal("期望返回错误，实际为 nil")
-			}
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("错误消息应包含 %q，实际为 %q", tt.want, err.Error())
-			}
-		})
+	if !strings.Contains(err.Error(), "TLS 证书文件路径不能为空") {
+		t.Errorf("错误消息应包含 'TLS 证书文件路径不能为空'，实际 %q", err.Error())
 	}
 }
 
-func TestConfig_Validate_EmptyAddress(t *testing.T) {
-	tests := []struct {
-		name   string
-		config *Config
-		want   string
-	}{
-		{
-			name:   "TCP 空地址",
-			config: &Config{Mode: ListenerModeTCP, Address: ""},
-			want:   "TCP 模式必须提供有效的监听地址",
-		},
-		{
-			name:   "Unix 空地址",
-			config: &Config{Mode: ListenerModeUnix, Address: ""},
-			want:   "Unix 模式必须提供有效的 Socket 路径",
-		},
+func TestConfig_Validate_EmptyKey(t *testing.T) {
+	certFile, _ := generateTestCert(t)
+
+	c := &Config{
+		TLSCertFile:     certFile,
+		TLSKeyFile:      "",
+		ShutdownTimeout: time.Second,
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.config.Validate()
-			if err == nil {
-				t.Fatal("期望返回错误，实际为 nil")
-			}
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("错误消息应包含 %q，实际为 %q", tt.want, err.Error())
-			}
-		})
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("期望返回错误，实际为 nil")
+	}
+	if !strings.Contains(err.Error(), "TLS 私钥文件路径不能为空") {
+		t.Errorf("错误消息应包含 'TLS 私钥文件路径不能为空'，实际 %q", err.Error())
+	}
+}
+
+func TestConfig_Validate_CertFileNotExist(t *testing.T) {
+	c := &Config{
+		TLSCertFile:     "/nonexistent/cert.pem",
+		TLSKeyFile:      "/nonexistent/key.pem",
+		ShutdownTimeout: time.Second,
+	}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("期望返回错误，实际为 nil")
+	}
+	if !strings.Contains(err.Error(), "文件不存在") {
+		t.Errorf("错误消息应包含 '文件不存在'，实际 %q", err.Error())
+	}
+}
+
+func TestConfig_Validate_CertIsDir(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+	tmpDir := t.TempDir()
+
+	c := &Config{
+		TLSCertFile:     tmpDir, // 目录而非文件
+		TLSKeyFile:      keyFile,
+		ShutdownTimeout: time.Second,
+	}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("期望返回错误，实际为 nil")
+	}
+	if !strings.Contains(err.Error(), "路径是目录而非文件") {
+		t.Errorf("错误消息应包含 '路径是目录而非文件'，实际 %q", err.Error())
+	}
+	_ = certFile
+}
+
+func TestConfig_Validate_KeyIsDir(t *testing.T) {
+	certFile, _ := generateTestCert(t)
+	tmpDir := t.TempDir()
+
+	c := &Config{
+		TLSCertFile:     certFile,
+		TLSKeyFile:      tmpDir, // 目录而非文件
+		ShutdownTimeout: time.Second,
+	}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("期望返回错误，实际为 nil")
+	}
+	if !strings.Contains(err.Error(), "路径是目录而非文件") {
+		t.Errorf("错误消息应包含 '路径是目录而非文件'，实际 %q", err.Error())
+	}
+}
+
+func TestConfig_Validate_CertMismatch(t *testing.T) {
+	certFile, _ := generateTestCert(t)
+	// 生成另一个 key 来制造不匹配
+	_, keyFile2 := generateTestCert(t)
+
+	c := &Config{
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile2, // 不匹配的私钥
+		ShutdownTimeout: time.Second,
+	}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("期望返回错误，实际为 nil")
+	}
+	if !strings.Contains(err.Error(), "TLS 证书加载失败") {
+		t.Errorf("错误消息应包含 'TLS 证书加载失败'，实际 %q", err.Error())
 	}
 }
 
 func TestConfig_Validate_NegativeTimeouts(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+
 	base := &Config{
-		Mode:    ListenerModeTCP,
-		Address: ":8080",
+		TLSCertFile: certFile,
+		TLSKeyFile:  keyFile,
 	}
 
 	tests := []struct {
@@ -139,7 +227,7 @@ func TestConfig_Validate_NegativeTimeouts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := *base // 复制一份
+			c := *base
 			tt.modify(&c)
 			err := c.Validate()
 			if err == nil {
@@ -153,9 +241,11 @@ func TestConfig_Validate_NegativeTimeouts(t *testing.T) {
 }
 
 func TestConfig_Validate_InvalidLogLevel(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+
 	c := &Config{
-		Mode:            ListenerModeTCP,
-		Address:         ":8080",
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
 		LogLevel:        "verbose",
 		ShutdownTimeout: time.Second,
 	}
@@ -164,14 +254,16 @@ func TestConfig_Validate_InvalidLogLevel(t *testing.T) {
 		t.Fatal("期望返回错误，实际为 nil")
 	}
 	if !strings.Contains(err.Error(), "日志级别无效") {
-		t.Errorf("错误消息应包含 %q，实际为 %q", "日志级别无效", err.Error())
+		t.Errorf("错误消息应包含 '日志级别无效'，实际 %q", err.Error())
 	}
 }
 
 func TestConfig_Validate_DefaultLogLevel(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+
 	c := &Config{
-		Mode:            ListenerModeTCP,
-		Address:         ":8080",
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
 		ShutdownTimeout: time.Second,
 	}
 	if err := c.Validate(); err != nil {
@@ -183,9 +275,11 @@ func TestConfig_Validate_DefaultLogLevel(t *testing.T) {
 }
 
 func TestConfig_Validate_DefaultHealthPath(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+
 	c := &Config{
-		Mode:            ListenerModeTCP,
-		Address:         ":8080",
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
 		ShutdownTimeout: time.Second,
 	}
 	if err := c.Validate(); err != nil {
@@ -196,24 +290,12 @@ func TestConfig_Validate_DefaultHealthPath(t *testing.T) {
 	}
 }
 
-func TestConfig_Validate_DefaultSocketPerm(t *testing.T) {
-	c := &Config{
-		Mode:            ListenerModeUnix,
-		Address:         "/var/run/app.sock",
-		ShutdownTimeout: time.Second,
-	}
-	if err := c.Validate(); err != nil {
-		t.Fatalf("期望校验通过，实际返回错误：%v", err)
-	}
-	if c.SocketPerm != 0660 {
-		t.Errorf("期望默认 SocketPerm 为 0660，实际为 %o", c.SocketPerm)
-	}
-}
-
 func TestConfig_Validate_CustomHealthPath(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+
 	c := &Config{
-		Mode:            ListenerModeTCP,
-		Address:         ":8080",
+		TLSCertFile:     certFile,
+		TLSKeyFile:      keyFile,
 		HealthPath:      "/custom-health",
 		ShutdownTimeout: time.Second,
 	}
@@ -226,12 +308,14 @@ func TestConfig_Validate_CustomHealthPath(t *testing.T) {
 }
 
 func TestConfig_Validate_ValidLogLevels(t *testing.T) {
+	certFile, keyFile := generateTestCert(t)
+
 	levels := []string{"debug", "info", "warn", "error"}
 	for _, level := range levels {
 		t.Run(level, func(t *testing.T) {
 			c := &Config{
-				Mode:            ListenerModeTCP,
-				Address:         ":8080",
+				TLSCertFile:     certFile,
+				TLSKeyFile:      keyFile,
 				LogLevel:        level,
 				ShutdownTimeout: time.Second,
 			}
@@ -239,21 +323,5 @@ func TestConfig_Validate_ValidLogLevels(t *testing.T) {
 				t.Errorf("期望日志级别 %q 校验通过，实际返回错误：%v", level, err)
 			}
 		})
-	}
-}
-
-func TestConfig_Validate_TCPModeSocketPermIgnored(t *testing.T) {
-	c := &Config{
-		Mode:            ListenerModeTCP,
-		Address:         ":8080",
-		SocketPerm:      0,
-		ShutdownTimeout: time.Second,
-	}
-	if err := c.Validate(); err != nil {
-		t.Fatalf("期望校验通过，实际返回错误：%v", err)
-	}
-	// TCP 模式 SocketPerm 应保持 0（不设置默认值）
-	if c.SocketPerm != 0 {
-		t.Errorf("TCP 模式 SocketPerm 应保持 0，实际为 %o", c.SocketPerm)
 	}
 }

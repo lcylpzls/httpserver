@@ -1,64 +1,91 @@
 package ginx
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"os"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/quic-go/quic-go"
 )
 
-// createListener 根据 Config 创建对应协议的 net.Listener。
-//
-// TCP 模式调用 net.Listen("tcp", address)。
-// Unix 模式在 Windows 下将普通路径转换为命名管道路径，非 Windows 下清理残留 Socket 文件并设置权限。
-func createListener(cfg Config) (net.Listener, error) {
-	switch cfg.Mode {
-	case ListenerModeTCP:
-		ln, err := net.Listen("tcp", cfg.Address)
-		if err != nil {
-			return nil, fmt.Errorf("ginx：TCP 监听失败，地址 %s：%w", cfg.Address, err)
-		}
-		return ln, nil
-
-	case ListenerModeUnix:
-		path := resolveSocketPath(cfg.Address)
-
-		if runtime.GOOS != "windows" {
-			// 清理残留 Socket 文件
-			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-				return nil, fmt.Errorf("ginx：Unix Socket 残留文件清理失败，路径 %s：%w", path, err)
-			}
-		}
-
-		ln, err := net.Listen("unix", path)
-		if err != nil {
-			return nil, fmt.Errorf("ginx：Unix Socket 监听失败，路径 %s：%w", path, err)
-		}
-
-		// 设置 Socket 文件权限（仅非 Windows）
-		if runtime.GOOS != "windows" {
-			if err := os.Chmod(path, cfg.SocketPerm); err != nil {
-				ln.Close()
-				return nil, fmt.Errorf("ginx：Unix Socket 权限设置失败，路径 %s：%w", path, err)
-			}
-		}
-
-		return ln, nil
-
-	default:
-		return nil, fmt.Errorf("ginx：不支持的监听模式：%s", cfg.Mode)
+// createTLSListener 创建 TLS over TCP 监听器，支持 HTTP/2 和 HTTP/1.1。
+func createTLSListener(addr, certFile, keyFile string) (net.Listener, error) {
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("ginx：TLS 证书加载失败：%w", err)
 	}
+
+	tlsConfig := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+		NextProtos:   []string{"h2", "http/1.1"},
+	}
+
+	ln, err := tls.Listen("tcp", addr, tlsConfig)
+	if err != nil {
+		return nil, fmt.Errorf("ginx：TLS 监听失败，地址 %s：%w", addr, err)
+	}
+	return ln, nil
 }
 
-// resolveSocketPath 将配置中的 Socket 路径转换为平台可用的路径。
+// createQUICListener 创建 QUIC over UDP 监听器，用于 HTTP/3。
+func createQUICListener(addr, certFile, keyFile string) (*quic.Listener, error) {
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("ginx：QUIC 证书加载失败：%w", err)
+	}
+
+	tlsConfig := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{"h3"},
+	}
+
+	ln, err := quic.ListenAddr(addr, tlsConfig, &quic.Config{
+		MaxIdleTimeout: 30 * time.Second,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ginx：QUIC 监听失败，地址 %s：%w", addr, err)
+	}
+	return ln, nil
+}
+
+// createUnixListener 创建 Unix Socket 监听器。
 //
-// Windows 下将 "/x/y.sock" 转换为 "\\.\pipe\x\y.sock"。
-// 非 Windows 下直接返回原路径。
-func resolveSocketPath(address string) string {
+// 非 Windows 下先清理残留 Socket 文件，再创建监听并设置权限。
+func createUnixListener(path string, perm os.FileMode) (net.Listener, error) {
 	if runtime.GOOS == "windows" {
-		// 将 Unix 风格路径转为 Windows 命名管道路径
-		// /var/run/app.sock → \\.\pipe\var\run\app.sock
+		// Windows 上不支持 Unix Socket，返回明确错误
+		return nil, fmt.Errorf("ginx：Unix Socket 监听在 Windows 系统上不受支持")
+	}
+
+	// 清理残留 Socket 文件
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("ginx：Unix Socket 残留文件清理失败，路径 %s：%w", path, err)
+	}
+
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("ginx：Unix Socket 监听失败，路径 %s：%w", path, err)
+	}
+
+	// 设置 Socket 文件权限
+	if err := os.Chmod(path, perm); err != nil {
+		ln.Close()
+		return nil, fmt.Errorf("ginx：Unix Socket 权限设置失败，路径 %s：%w", path, err)
+	}
+
+	return ln, nil
+}
+
+// resolveUnixSocketPath 将配置中的 Socket 路径规范化。
+//
+// 主要用于 Windows 兼容（如需要）。当前直接返回原路径。
+func resolveUnixSocketPath(address string) string {
+	if runtime.GOOS == "windows" {
 		path := strings.TrimPrefix(address, "/")
 		path = strings.ReplaceAll(path, "/", "\\")
 		return `\\.\pipe\` + path

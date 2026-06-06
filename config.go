@@ -1,23 +1,16 @@
-// Package ginx 提供基于 Gin 的工业级解耦 HTTP Server 组件库。
+// Package ginx 提供基于 Gin 的工业级解耦 HTTPS Server 组件库。
 //
 // ginx 将 Gin 引擎完全封装在内部，对外暴露接口与配置，实现框架与业务的彻底解耦。
-// 三方调用方无需直接依赖 Gin，仅需导入本包即可构建生产级 HTTP 服务。
+// 三方调用方无需直接依赖 Gin，仅需导入本包即可构建生产级 HTTPS 服务。
+//
+// v0.2.0 起强制 TLS，支持 HTTP/2、HTTP/3 (QUIC) 和 Unix Socket 多通道同时监听。
 package ginx
 
 import (
+	"crypto/tls"
 	"fmt"
 	"os"
 	"time"
-)
-
-// ListenerMode 定义服务的监听模式。
-type ListenerMode string
-
-const (
-	// ListenerModeTCP 表示使用 TCP 协议监听指定地址。
-	ListenerModeTCP ListenerMode = "tcp"
-	// ListenerModeUnix 表示使用 Unix Socket 监听指定路径。
-	ListenerModeUnix ListenerMode = "unix"
 )
 
 // Config 定义 ginx Server 的全部配置项。
@@ -25,14 +18,13 @@ const (
 // 配置由调用方显式构造后传入 NewServer，ginx 不提供 DefaultConfig()。
 // 所有校验在 Validate() 中集中进行，失败返回简体中文错误消息。
 type Config struct {
-	// Mode 监听模式，必须为 "tcp" 或 "unix"。
-	Mode ListenerMode
+	// TLSCertFile TLS 证书文件路径（PEM 格式），必填。
+	// 文件必须存在且为普通文件（不可为目录）。
+	TLSCertFile string
 
-	// Address 监听地址。TCP 模式如 ":8080"，Unix 模式如 "/var/run/app.sock"。
-	Address string
-
-	// SocketPerm Unix Socket 文件的权限位，仅 Unix 模式生效。为 0 时默认 0660。
-	SocketPerm os.FileMode
+	// TLSKeyFile TLS 私钥文件路径（PEM 格式），必填。
+	// 文件必须存在且为普通文件（不可为目录）。
+	TLSKeyFile string
 
 	// ReadTimeout HTTP 读取超时时间。
 	ReadTimeout time.Duration
@@ -89,31 +81,50 @@ type Config struct {
 	MiddlewareValidation bool
 }
 
+// isRegularFile 检查给定路径是否存在且为普通文件（非目录）。
+func isRegularFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("文件不存在：%s", path)
+		}
+		return fmt.Errorf("无法访问文件：%s：%w", path, err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("路径是目录而非文件：%s", path)
+	}
+	return nil
+}
+
 // Validate 对 Config 进行完整性校验，失败返回简体中文错误消息。
 //
 // 校验规则：
-//   - Mode 必须为 "tcp" 或 "unix"
-//   - TCP 模式 Address 不能为空
-//   - Unix 模式 Address 不能为空
+//   - TLSCertFile 不能为空，文件必须存在且为普通文件
+//   - TLSKeyFile 不能为空，文件必须存在且为普通文件
+//   - 证书和私钥能够成功配对（tls.LoadX509KeyPair 成功）
 //   - 所有超时参数不能为负数
 //   - LogLevel 为空默认 "info"，否则必须为有效级别
 //   - HealthPath 为空默认 "/health"
-//   - Unix 模式 SocketPerm 为 0 默认 0660
 func (c *Config) Validate() error {
-	// 监听模式校验
-	if c.Mode == "" {
-		return fmt.Errorf("ginx：监听模式不能为空，必须设置为 tcp 或 unix")
+	// TLS 证书校验
+	if c.TLSCertFile == "" {
+		return fmt.Errorf("ginx：TLS 证书文件路径不能为空")
 	}
-	if c.Mode != ListenerModeTCP && c.Mode != ListenerModeUnix {
-		return fmt.Errorf("ginx：监听模式无效：%s，必须是 tcp 或 unix", c.Mode)
+	if err := isRegularFile(c.TLSCertFile); err != nil {
+		return fmt.Errorf("ginx：TLS 证书%s", err.Error())
 	}
 
-	// 地址校验
-	if c.Address == "" {
-		if c.Mode == ListenerModeTCP {
-			return fmt.Errorf("ginx：TCP 模式必须提供有效的监听地址")
-		}
-		return fmt.Errorf("ginx：Unix 模式必须提供有效的 Socket 路径")
+	// TLS 私钥校验
+	if c.TLSKeyFile == "" {
+		return fmt.Errorf("ginx：TLS 私钥文件路径不能为空")
+	}
+	if err := isRegularFile(c.TLSKeyFile); err != nil {
+		return fmt.Errorf("ginx：TLS 私钥%s", err.Error())
+	}
+
+	// 证书与私钥配对校验
+	if _, err := tls.LoadX509KeyPair(c.TLSCertFile, c.TLSKeyFile); err != nil {
+		return fmt.Errorf("ginx：TLS 证书加载失败：%w", err)
 	}
 
 	// 超时参数校验
@@ -149,11 +160,6 @@ func (c *Config) Validate() error {
 	// HealthPath 默认值
 	if c.HealthPath == "" {
 		c.HealthPath = "/health"
-	}
-
-	// Unix Socket 权限默认值
-	if c.Mode == ListenerModeUnix && c.SocketPerm == 0 {
-		c.SocketPerm = 0660
 	}
 
 	return nil

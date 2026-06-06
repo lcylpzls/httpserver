@@ -9,11 +9,14 @@ import (
 
 func main() {
 	err := ginx.NewServer(ginx.Config{
-		Mode:            ginx.ListenerModeTCP,
-		Address:         ":9090",
+		TLSCertFile:     "/etc/ssl/certs/server.crt",
+		TLSKeyFile:      "/etc/ssl/private/server.key",
 		RequestTimeout:  30 * time.Second,
 		ShutdownTimeout: 30 * time.Second,
 	}).
+		UseHttp2Listen("0.0.0.0:8888").
+		UseHttp3Listen("127.0.0.1:9900").
+		UseUnixSocketListen("/var/run/app.sock", 0660).
 		DisableMiddleware(ginx.MiddlewareValidation).
 		RegisterRoute(ginx.Route{
 			Method:  "GET",
